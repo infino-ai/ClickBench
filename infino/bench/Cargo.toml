@@ -8,8 +8,9 @@ name = "clickbench-infino"
 path = "src/main.rs"
 
 [dependencies]
-# Tracks infino main: ./install refreshes the lock to its latest commit on every
-# run, so a rerun always measures the current engine.
+# Tracks a git branch of infino, main by default: ./install points this at
+# INFINO_REPO / INFINO_BRANCH and refreshes the lock to the branch's latest
+# commit on every run, so a rerun always measures the current code.
 infino = { git = "https://github.com/infino-ai/infino", branch = "main" }
 arrow = { version = "58", features = ["prettyprint"] }
 arrow-array = "58"

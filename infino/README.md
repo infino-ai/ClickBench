@@ -29,10 +29,11 @@ queries, so `tuned=no`.
 ./install        # installs rustup if absent, then cargo build --release
 ```
 
-The release build is portable (no `-C target-cpu`). On this branch the engine
-tracks the `main` branch of infino-ai/infino: `install` moves `Cargo.lock` to
-main's latest commit before building and logs the commit it built, so each run
-measures the current engine.
+The release build is portable (no `-C target-cpu`). On this branch the engine is
+built from git: `INFINO_REPO` (a GitHub `owner/name`, default `infino-ai/infino`)
+at `INFINO_BRANCH` (default `main`), so any branch of any fork can be measured.
+`install` moves `Cargo.lock` to the branch's latest commit before building and
+logs the commit it built, so each run measures the current code.
 LTO is sized to the machine by `install`: fat LTO + `codegen-units = 1` at
 >= 12 GiB RAM (its single-pass link peaks ~7.6 GB), thin LTO below so the small
 VMs still build. Reads use strong consistency, so a query issued right after
@@ -47,7 +48,8 @@ load sees every ingested row.
 ## Run on a fresh EC2 VM, results to your own S3
 
 ```sh
-RESULTS_S3=s3://<bucket>/clickbench INSTANCE_PROFILE=<profile> ./run-on-ec2.sh
+RESULTS_S3=s3://<bucket>/clickbench INSTANCE_PROFILE=<profile> \
+    INFINO_REPO=<owner>/infino INFINO_BRANCH=<branch> ./run-on-ec2.sh
 ```
 
 Same machine setup as the repository's `run-benchmark.sh` (default

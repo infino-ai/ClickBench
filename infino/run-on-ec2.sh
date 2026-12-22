@@ -12,6 +12,8 @@
 #   INSTANCE_PROFILE  instance profile allowed to s3:PutObject there (add
 #                     AmazonSSMManagedInstanceCore to inspect a failed run)
 # Optional:
+#   INFINO_REPO       GitHub owner/name of the engine to build (default infino-ai/infino)
+#   INFINO_BRANCH     branch of it to build; its latest commit is used (default main)
 #   machine           EC2 instance type (default c6a.4xlarge)
 #   repo, branch      ClickBench repository and branch to run
 #                     (default infino-ai/ClickBench, infino-main)
@@ -26,8 +28,10 @@ set -euo pipefail
 machine=${machine:-c6a.4xlarge}
 repo=${repo:-infino-ai/ClickBench}
 branch=${branch:-infino-main}
+infino_repo=${INFINO_REPO:-infino-ai/infino}
+infino_branch=${INFINO_BRANCH:-main}
 
-run_id="$(date -u +%Y%m%dT%H%M%SZ)-${machine}"
+run_id="$(date -u +%Y%m%dT%H%M%SZ)-${machine}-$(printf '%s' "${infino_repo%%/*}-${infino_branch}" | tr -c 'A-Za-z0-9._-' '-')"
 dest="${RESULTS_S3%/}/${run_id}"
 
 arch=$(aws ec2 describe-instance-types --instance-types "$machine" \
@@ -68,6 +72,7 @@ cd / && git clone --depth 1 https://github.com/${repo}.git --branch ${branch} Cl
 cd /ClickBench/infino
 echo "System name: \$(jq -r .system template.json)" | tee -a log
 echo "Disk usage before: \$(df -B1 / | tail -n1 | awk '{print \$3}')" | tee -a log
+export INFINO_REPO='${infino_repo}' INFINO_BRANCH='${infino_branch}'
 timeout 36000 ./benchmark.sh 2>&1 | tee -a log
 echo "Disk usage after: \$(df -B1 / | tail -n1 | awk '{print \$3}')" | tee -a log
 echo "Machine: ${machine}" | tee -a log
@@ -80,7 +85,7 @@ instance=$(aws ec2 run-instances --image-id "$ami" --instance-type "$machine" \
     --block-device-mappings 'DeviceName=/dev/sda1,Ebs={DeleteOnTermination=true,VolumeSize=500,VolumeType=gp2}' \
     --instance-initiated-shutdown-behavior terminate \
     --user-data "file://${user_data}" \
-    --tag-specifications "ResourceType=instance,Tags=[{Key=Name,Value=clickbench-infino}]" \
+    --tag-specifications "ResourceType=instance,Tags=[{Key=Name,Value=clickbench-infino},{Key=infino-branch,Value=${infino_repo}:${infino_branch}}]" \
     --query 'Instances[0].InstanceId' --output text)
 
 echo "instance: ${instance}"

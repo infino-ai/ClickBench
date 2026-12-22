@@ -15,6 +15,8 @@
 //!   query  — client: read one SQL statement from stdin, send to the server,
 //!            print row count to stdout and elapsed seconds to stderr.
 //!   check  — client: ping the running server (used to detect up/down).
+//!   answer — client: like `query`, but prints the full result as CSV with
+//!            no header and no row cap, for checking answers.
 //!
 //! Env: INFINO_URI (default ./data), INFINO_SRC (default hits.parquet),
 //!      INFINO_MAX_ROWS (0 = all), INFINO_STORAGE_* (storage_options),
@@ -316,6 +318,11 @@ fn handle_conn(db: &infino::Connection, mut stream: UnixStream) -> R<()> {
     let mut sql = String::new();
     stream.read_to_string(&mut sql)?;
     let sql = sql.trim();
+    // A request that starts with the CSV marker wants the whole result as CSV.
+    let (csv, sql) = match sql.strip_prefix(CSV_MARKER) {
+        Some(rest) => (true, rest.trim()),
+        None => (false, sql),
+    };
     if sql.is_empty() {
         return Ok(());
     }
@@ -324,8 +331,12 @@ fn handle_conn(db: &infino::Connection, mut stream: UnixStream) -> R<()> {
         Ok(batches) => {
             let secs = start.elapsed().as_secs_f64();
             let rows: usize = batches.iter().map(|b| b.num_rows()).sum();
-
-            format!("OK {rows} {secs:.6}\n{}", format_preview(&batches))
+            let body = if csv {
+                format_csv(&batches).unwrap_or_else(|e| format!("<could not write CSV: {e}>"))
+            } else {
+                format_preview(&batches)
+            };
+            format!("OK {rows} {secs:.6}\n{body}")
         }
         Err(e) => format!("ERR {e}\n"),
     };
@@ -333,6 +344,27 @@ fn handle_conn(db: &infino::Connection, mut stream: UnixStream) -> R<()> {
     stream.write_all(resp.as_bytes())?;
 
     Ok(())
+}
+
+/// First line of a request that asks for the full result as CSV. It is a SQL
+/// comment, so the statement after it is unchanged.
+const CSV_MARKER: &str = "-- clickbench:csv";
+
+/// The whole result as CSV: no header, timestamps as `YYYY-MM-DD HH:MM:SS`
+/// (the form ClickHouse prints), every row.
+fn format_csv(batches: &[RecordBatch]) -> Result<String, ArrowError> {
+    let mut out = Vec::new();
+    {
+        let mut w = arrow::csv::WriterBuilder::new()
+            .with_header(false)
+            .with_timestamp_format("%Y-%m-%d %H:%M:%S".to_string())
+            .with_datetime_format("%Y-%m-%d %H:%M:%S".to_string())
+            .build(&mut out);
+        for b in batches {
+            w.write(b)?;
+        }
+    }
+    String::from_utf8(out).map_err(|e| ArrowError::CsvError(e.to_string()))
 }
 
 /// Byte cap on the result the server sends back, matching the playground's
@@ -432,6 +464,21 @@ fn query() -> R<()> {
     }
 }
 
+/// Client: read one SQL statement from stdin and print its whole result as CSV
+/// (no header, no row cap) on stdout.
+fn answer() -> R<()> {
+    let mut sql = String::new();
+    std::io::stdin().read_to_string(&mut sql)?;
+    let resp = ask(&format!("{CSV_MARKER}\n{sql}"))?;
+    let (header, body) = resp.split_once('\n').unwrap_or((resp.as_str(), ""));
+    if header.starts_with("OK ") {
+        print!("{body}");
+        Ok(())
+    } else {
+        Err(header.strip_prefix("ERR ").unwrap_or(header).trim().to_string().into())
+    }
+}
+
 /// Client: ping the server. Succeeds only when `serve` is up and answering, so
 /// the shared driver can poll for the server coming up (after ./start) and
 /// going down (after ./stop).
@@ -452,7 +499,8 @@ fn main() {
         "serve" => serve(),
         "query" => query(),
         "check" => check(),
-        other => Err(format!("unknown subcommand {other:?} (want load|serve|query|check)").into()),
+        "answer" => answer(),
+        other => Err(format!("unknown subcommand {other:?} (want load|serve|query|check|answer)").into()),
     };
     if let Err(e) = result {
         eprintln!("{e}");

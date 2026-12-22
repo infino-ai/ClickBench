@@ -62,6 +62,18 @@ the queries with the most seconds to win back, results per query category
 (`ci/query-categories.json`) and every query. The `report` artifact holds
 `report.md` and `report.json` (per-query tries, SQL, categories and ratios, for
 tools and agents); the `results` artifact holds the raw `log` and `result.csv`.
+After the timed run, the VM runs every query once more and keeps its full
+result (`ci/answers-pass.sh`). The report checks infino's answers against
+ClickHouse's, kept in `ci/answers/clickhouse/`, with `ci/answers.py`.
+Reviewed differences, such as rows tied at a `LIMIT`, go in
+`ci/answers/known.json`.
+
+`-f system=clickhouse` runs upstream's `clickhouse/` setup on the same kind
+of VM instead. Its answers become that reference, and the run's summary shows
+how ClickHouse answers each query: marks and rows read, query-condition-cache
+hits, and how much slower the query gets with each optimization turned off
+(`ci/clickhouse-diagnose.sh`, `ci/clickhouse-findings.py`).
+
 `ci/report.py` renders the same report from any run directory locally.
 
 ## Run on a fresh EC2 VM, results to your own S3

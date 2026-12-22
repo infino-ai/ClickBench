@@ -327,6 +327,13 @@ def render(m):
              + " results for the same machine. Ratios are infino ÷ other with 10 ms smoothing: "
                "above ×1 infino is slower. Cold = try 1 after a restart and cache drop; "
                "hot = best of tries 2–3.")
+    ans = m.get("answers")
+    if ans:
+        bad = [q for q in ans["queries"] if q["status"] not in ("match", "accepted", "no-reference")]
+        L.append("")
+        L.append(f"**Answers: {ans['matching']}/{ans['checked']} match ClickHouse's.**"
+                 + ("" if not bad else " Differ: " + "; ".join(
+                     f"Q{q['query']} {q['status']} ({md_escape(q['detail'][:80])})" for q in bad) + "."))
     if m["failed"]:
         L.append("")
         L.append(f"**{len(m['failed'])} queries failed** (no time): "
@@ -455,6 +462,7 @@ def main():
     ap.add_argument("--run", required=True)
     ap.add_argument("--baseline", action="append", default=[], metavar="LABEL=PATH")
     ap.add_argument("--previous")
+    ap.add_argument("--answers", help="answers.json from answers.py")
     ap.add_argument("--queries", default=os.path.join(HERE, "..", "queries.sql"))
     ap.add_argument("--categories", default=os.path.join(HERE, "query-categories.json"))
     ap.add_argument("--md")
@@ -468,6 +476,8 @@ def main():
     baselines = [load_published(*b.split("=", 1)) for b in a.baseline]
     previous = load_published("infino release", a.previous) if a.previous else None
     model = build(run, baselines, previous, queries, cats)
+    if a.answers:
+        model["answers"] = json.load(open(a.answers))
     md = render(model)
     if a.json:
         with open(a.json, "w") as f:

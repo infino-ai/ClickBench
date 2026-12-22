@@ -20,7 +20,7 @@ and tries 2/3 hit the warm server.
 decoded batches. There is no compaction pass after the load.
 
 The whole harness is one small Rust binary (`bench/`) that depends only on the
-published `infino` crate. No Python, no per-query tuning, one schema for all 43
+`infino` engine. No Python, no per-query tuning, one schema for all 43
 queries, so `tuned=no`.
 
 ## Build
@@ -29,8 +29,10 @@ queries, so `tuned=no`.
 ./install        # installs rustup if absent, then cargo build --release
 ```
 
-The release build is portable (no `-C target-cpu`), pinned to a published crate
-version (`infino = "0.11.3"`) so the result is reproducible from crates.io alone.
+The release build is portable (no `-C target-cpu`). On this branch the engine
+tracks the `main` branch of infino-ai/infino: `install` moves `Cargo.lock` to
+main's latest commit before building and logs the commit it built, so each run
+measures the current engine.
 LTO is sized to the machine by `install`: fat LTO + `codegen-units = 1` at
 >= 12 GiB RAM (its single-pass link peaks ~7.6 GB), thin LTO below so the small
 VMs still build. Reads use strong consistency, so a query issued right after

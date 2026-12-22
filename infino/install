@@ -34,4 +34,9 @@ else
     echo "install: ${ram_gib} GiB RAM -> thin LTO (Cargo.toml default)"
 fi
 
+# The engine tracks infino main (see bench/Cargo.toml): move the lock to its
+# latest commit so every run measures the current engine, and log which one.
+cargo update -p infino --manifest-path bench/Cargo.toml
+echo "infino source: $(grep -A2 '^name = "infino"$' bench/Cargo.lock | sed -n 's/^source = //p')"
+
 cargo build --release --manifest-path bench/Cargo.toml

@@ -34,4 +34,16 @@ else
     echo "install: ${ram_gib} GiB RAM -> thin LTO (Cargo.toml default)"
 fi
 
+# The engine is built from a git branch: INFINO_REPO (owner/name on GitHub,
+# default infino-ai/infino) at INFINO_BRANCH (default main). Point the
+# dependency there, move the lock to the branch's latest commit so every run
+# measures the current code, and log which commit it built.
+infino_repo=${INFINO_REPO:-infino-ai/infino}
+infino_branch=${INFINO_BRANCH:-main}
+sed -i.orig "s|^infino = .*|infino = { git = \"https://github.com/${infino_repo}\", branch = \"${infino_branch}\" }|" bench/Cargo.toml
+rm -f bench/Cargo.toml.orig
+grep '^infino = ' bench/Cargo.toml
+cargo update -p infino --manifest-path bench/Cargo.toml
+echo "infino source: $(grep -A2 '^name = "infino"$' bench/Cargo.lock | sed -n 's/^source = //p')"
+
 cargo build --release --manifest-path bench/Cargo.toml

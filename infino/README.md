@@ -20,7 +20,7 @@ and tries 2/3 hit the warm server.
 decoded batches. There is no compaction pass after the load.
 
 The whole harness is one small Rust binary (`bench/`) that depends only on the
-published `infino` crate. No Python, no per-query tuning, one schema for all 43
+`infino` engine. No Python, no per-query tuning, one schema for all 43
 queries, so `tuned=no`.
 
 ## Build
@@ -29,8 +29,11 @@ queries, so `tuned=no`.
 ./install        # installs rustup if absent, then cargo build --release
 ```
 
-The release build is portable (no `-C target-cpu`), pinned to a published crate
-version (`infino = "0.11.3"`) so the result is reproducible from crates.io alone.
+The release build is portable (no `-C target-cpu`). On this branch the engine is
+built from git: `INFINO_REPO` (a GitHub `owner/name`, default `infino-ai/infino`)
+at `INFINO_BRANCH` (default `main`), so any branch of any fork can be measured.
+`install` moves `Cargo.lock` to the branch's latest commit before building and
+logs the commit it built, so each run measures the current code.
 LTO is sized to the machine by `install`: fat LTO + `codegen-units = 1` at
 >= 12 GiB RAM (its single-pass link peaks ~7.6 GB), thin LTO below so the small
 VMs still build. Reads use strong consistency, so a query issued right after
@@ -41,6 +44,37 @@ load sees every ingested row.
 ```sh
 ./benchmark.sh   # download -> load -> start server -> per-query 3-try sweep
 ```
+
+## Compare a branch in CI
+
+The `infino ClickBench` workflow (`.github/workflows/infino-clickbench.yml`) runs
+`run-on-ec2.sh` for any fork and branch of the engine, then compares the timings
+with the newest ClickHouse results upstream publishes for the same
+machine, and with the published infino release:
+
+```sh
+gh workflow run infino-clickbench.yml --repo infino-ai/ClickBench \
+    -f infino_repo=<owner>/infino -f infino_branch=<branch> -f machine=c6a.4xlarge
+```
+
+The run's summary page carries the report: a headline, a summary per system,
+the queries with the most seconds to win back, results per query category
+(`ci/query-categories.json`) and every query. The `report` artifact holds
+`report.md` and `report.json` (per-query tries, SQL, categories and ratios, for
+tools and agents); the `results` artifact holds the raw `log` and `result.csv`.
+`ci/report.py` renders the same report from any run directory locally.
+
+## Run on a fresh EC2 VM, results to your own S3
+
+```sh
+RESULTS_S3=s3://<bucket>/clickbench INSTANCE_PROFILE=<profile> \
+    INFINO_REPO=<owner>/infino INFINO_BRANCH=<branch> ./run-on-ec2.sh
+```
+
+Same machine setup as the repository's `run-benchmark.sh` (default
+c6a.4xlarge, 500 GB gp2), but the log and `result.csv` go to your S3 prefix
+instead of the public results sink. See the header of `run-on-ec2.sh` for the
+options.
 
 ## Run manually (e.g. a 10M subset)
 

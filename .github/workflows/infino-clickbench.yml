@@ -1,8 +1,8 @@
-# infino on ClickBench, compared with the latest published ClickHouse and DuckDB results.
+# infino on ClickBench, compared with the latest published ClickHouse results.
 #
 # Builds infino from any fork and branch (its latest commit) on a fresh EC2 VM set up the way
 # ClickBench's own runs are (Ubuntu 24.04, 500 GB gp2), runs the 43 queries with the standard
-# driver, and compares the timings with the newest ClickHouse and DuckDB results that upstream
+# driver, and compares the timings with the newest ClickHouse results that upstream
 # ClickHouse/ClickBench publishes for the same machine, plus the published infino release.
 #
 # Dispatch by hand: Actions → infino ClickBench → Run workflow, or
@@ -151,20 +151,20 @@ jobs:
           path: run
 
       - name: Published results for ${{ inputs.machine }}
-        run: infino/ci/baselines.sh "$MACHINE" baselines clickhouse duckdb infino
+        run: infino/ci/baselines.sh "$MACHINE" baselines clickhouse infino
 
       - name: Report
         run: |
           [[ -s run/result.csv ]] || { echo "::error::the run produced no timings: see log and cloud-init-output.log in the results artifact"; exit 1; }
-          [[ -f baselines/clickhouse.json && -f baselines/duckdb.json ]] \
-            || { echo "::error::ClickHouse or DuckDB has no published result for ${MACHINE}"; exit 1; }
+          [[ -f baselines/clickhouse.json ]] \
+            || { echo "::error::ClickHouse has no published result for ${MACHINE}"; exit 1; }
           prev=()
           [[ -f baselines/infino.json ]] && prev=(--previous baselines/infino.json)
           mkdir -p report
           RUN_URL="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" \
           ARTIFACT_HINT="\`gh run download ${GITHUB_RUN_ID} --repo ${GITHUB_REPOSITORY} -n report\`" \
             python3 infino/ci/report.py --run run \
-              --baseline ClickHouse=baselines/clickhouse.json --baseline DuckDB=baselines/duckdb.json \
+              --baseline ClickHouse=baselines/clickhouse.json \
               "${prev[@]}" --md report/report.md --json report/report.json
           cp baselines/*.json report/ && cp run/result.csv report/infino.result.csv
           cat report/report.md >> "$GITHUB_STEP_SUMMARY"

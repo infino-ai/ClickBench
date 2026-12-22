@@ -9,16 +9,26 @@
 #   gh workflow run infino-clickbench.yml --repo infino-ai/ClickBench \
 #     -f infino_repo=<owner>/infino -f infino_branch=<branch> [-f machine=c6a.4xlarge]
 #
+# After the timed run the VM runs every query once more and keeps its full result; the report
+# checks infino's answers against ClickHouse's (infino/ci/answers/clickhouse/). With
+# -f system=clickhouse the run is upstream's clickhouse/ setup instead: its answers become that
+# reference, and the report says how ClickHouse answers each query (ci/clickhouse-diagnose.sh).
+#
 # The harness (infino/) always comes from the harness_branch input, whichever branch the
 # workflow is dispatched from. Results live on the workflow run: the summary page and the run's
 # `report` (report.md, report.json) and `results` (log, result.csv) artifacts. S3 only carries
 # them from the VM to the runner and is cleared afterwards.
 name: infino ClickBench
-run-name: ClickBench · ${{ inputs.infino_repo }}@${{ inputs.infino_branch }} · ${{ inputs.machine }}
+run-name: ClickBench · ${{ inputs.system == 'clickhouse' && 'ClickHouse' || format('{0}@{1}', inputs.infino_repo, inputs.infino_branch) }} · ${{ inputs.machine }}
 
 on:
   workflow_dispatch:
     inputs:
+      system:
+        description: What to run (clickhouse = upstream's ClickHouse setup, for reference answers and diagnosis)
+        type: choice
+        options: [infino, clickhouse]
+        default: infino
       infino_repo:
         description: GitHub repository of the infino engine to build (owner/name)
         type: string
@@ -50,6 +60,7 @@ env:
   INFINO_REPO: ${{ inputs.infino_repo }}
   INFINO_BRANCH: ${{ inputs.infino_branch }}
   MACHINE: ${{ inputs.machine }}
+  SYSTEM: ${{ inputs.system }}
   HARNESS_BRANCH: ${{ inputs.harness_branch }}
 
 jobs:
@@ -67,6 +78,7 @@ jobs:
           ref: ${{ inputs.harness_branch }}
 
       - name: Check the engine branch exists
+        if: inputs.system == 'infino'
         run: |
           git ls-remote --exit-code --heads "https://github.com/${INFINO_REPO}.git" "$INFINO_BRANCH" >/dev/null \
             || { echo "::error::no branch ${INFINO_BRANCH} in ${INFINO_REPO} (it must be pushed to GitHub)"; exit 1; }
@@ -154,6 +166,7 @@ jobs:
         run: infino/ci/baselines.sh "$MACHINE" baselines clickhouse infino
 
       - name: Report
+        if: inputs.system == 'infino'
         run: |
           [[ -s run/result.csv ]] || { echo "::error::the run produced no timings: see log and cloud-init-output.log in the results artifact"; exit 1; }
           [[ -f baselines/clickhouse.json ]] \
@@ -161,15 +174,34 @@ jobs:
           prev=()
           [[ -f baselines/infino.json ]] && prev=(--previous baselines/infino.json)
           mkdir -p report
+          answers=()
+          if [[ -d infino/ci/answers/clickhouse && -d run/answers ]]; then
+            python3 infino/ci/answers.py --got run/answers --want infino/ci/answers/clickhouse \
+              --json report/answers.json | tee report/answers.txt \
+              || echo "::warning title=Answers::$(tail -1 report/answers.txt): see report/answers.txt"
+            answers=(--answers report/answers.json)
+          fi
           RUN_URL="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" \
           ARTIFACT_HINT="\`gh run download ${GITHUB_RUN_ID} --repo ${GITHUB_REPOSITORY} -n report\`" \
             python3 infino/ci/report.py --run run \
               --baseline ClickHouse=baselines/clickhouse.json \
-              "${prev[@]}" --md report/report.md --json report/report.json
+              "${prev[@]}" "${answers[@]}" --md report/report.md --json report/report.json
           cp baselines/*.json report/ && cp run/result.csv report/infino.result.csv
           cat report/report.md >> "$GITHUB_STEP_SUMMARY"
           echo "::notice title=ClickBench ${MACHINE}::$(head -1 report/report.md | sed 's/^## //')"
           echo "Report: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID} (summary); JSON: gh run download ${GITHUB_RUN_ID} --repo ${GITHUB_REPOSITORY} -n report"
+
+      - name: ClickHouse diagnosis
+        if: inputs.system == 'clickhouse'
+        run: |
+          [[ -s run/diagnose/runs.tsv ]] || { echo "::error::no diagnosis: see log and cloud-init-output.log in the results artifact"; exit 1; }
+          mkdir -p report
+          { echo "## How ClickHouse answers each ClickBench query (${MACHINE})"; echo
+            python3 infino/ci/clickhouse-findings.py run/diagnose --md report/clickhouse.md >/dev/null
+            cat report/clickhouse.md
+            echo; echo "Reference answers: $(ls run/answers/*.csv 2>/dev/null | wc -l) of 43 in the \`results\` artifact under answers/; copy them to infino/ci/answers/clickhouse/ to make them the reference."
+          } | tee -a "$GITHUB_STEP_SUMMARY" > report/summary.md
+          cp -r run/diagnose run/answers report/ 2>/dev/null || true
 
       - name: Upload report
         if: always()

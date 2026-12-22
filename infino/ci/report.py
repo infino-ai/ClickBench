@@ -329,7 +329,7 @@ def render(m):
                "hot = best of tries 2–3.")
     ans = m.get("answers")
     if ans:
-        bad = [q for q in ans["queries"] if q["status"] not in ("match", "accepted", "no-reference")]
+        bad = [q for q in ans["queries"] if q["status"] not in ("match", "match-self", "accepted", "no-reference")]
         L.append("")
         L.append(f"**Answers: {ans['matching']}/{ans['checked']} match ClickHouse's.**"
                  + ("" if not bad else " Differ: " + "; ".join(

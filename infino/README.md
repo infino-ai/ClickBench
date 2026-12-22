@@ -65,8 +65,14 @@ tools and agents); the `results` artifact holds the raw `log` and `result.csv`.
 After the timed run, the VM runs every query once more and keeps its full
 result (`ci/answers-pass.sh`). The report checks infino's answers against
 ClickHouse's, kept in `ci/answers/clickhouse/`, with `ci/answers.py`.
-Reviewed differences, such as rows tied at a `LIMIT`, go in
-`ci/answers/known.json`.
+Reviewed differences go in `ci/answers/known.json`, each with its reason:
+rows tied on the sort key, `LIMIT` without `ORDER BY`, and three queries where
+ClickHouse's answer differs for a reason that is not a bug in infino. On those
+three, infino is checked against its own reviewed answers in
+`ci/answers/infino/`:
+- Q3: ClickHouse's `AVG` of an Int64 column overflows;
+- Q27: `length()` counts bytes in ClickHouse and characters in infino;
+- Q28: regex `.` matches a newline in ClickHouse.
 
 `-f system=clickhouse` runs upstream's `clickhouse/` setup on the same kind
 of VM instead. Its answers become that reference, and the run's summary shows

@@ -1,0 +1,77 @@
+{
+ "q3": {
+  "self": true,
+  "rel": 1e-06,
+  "reason": "ClickHouse's AVG(Int64) sums in Int64 and wraps on overflow (its answer is about -5.6e10; the exact mean is about 2.5e18). Compared with infino main's answer; 1e-6 allows float summation order"
+ },
+ "q17": {
+  "accept": true,
+  "reason": "GROUP BY with LIMIT and no ORDER BY: any 10 groups are a valid answer"
+ },
+ "q21": {
+  "sort": [
+   2
+  ],
+  "reason": "ORDER BY c DESC LIMIT 10: ties on c at the limit"
+ },
+ "q23": {
+  "drop_got": [
+   0
+  ],
+  "reason": "infino's SELECT * includes its _id row-id column first; the other 105 columns are compared"
+ },
+ "q24": {
+  "accept": true,
+  "reason": "ORDER BY EventTime LIMIT 10 selects only SearchPhrase: rows tied on EventTime, which is not in the output, may differ"
+ },
+ "q27": {
+  "self": true,
+  "reason": "length() counts characters in infino (DataFusion) and bytes in ClickHouse. Compared with infino main's answer; CounterID and the counts also match ClickHouse's"
+ },
+ "q28": {
+  "self": true,
+  "reason": "regex '.' does not match a newline in infino's path and does in ClickHouse's: about 14 Referers per million contain one, and for those infino keeps the whole Referer as k; length() counts characters. Compared with infino main's answer"
+ },
+ "q30": {
+  "sort": [
+   2
+  ],
+  "reason": "ORDER BY c DESC LIMIT 10: ties on c at the limit"
+ },
+ "q31": {
+  "sort": [
+   2
+  ],
+  "reason": "ORDER BY c DESC LIMIT 10: ties on c at the limit"
+ },
+ "q32": {
+  "sort": [
+   2
+  ],
+  "reason": "ORDER BY c DESC LIMIT 10: ties on c at the limit"
+ },
+ "q38": {
+  "sort": [
+   1
+  ],
+  "reason": "ORDER BY PageViews DESC LIMIT 10 OFFSET 1000: ties on PageViews at the offset and the limit"
+ },
+ "q39": {
+  "sort": [
+   5
+  ],
+  "reason": "ORDER BY PageViews DESC LIMIT 10 OFFSET 1000: ties on PageViews at the offset and the limit"
+ },
+ "q40": {
+  "sort": [
+   2
+  ],
+  "reason": "ORDER BY PageViews DESC LIMIT 10 OFFSET 100: ties on PageViews at the offset and the limit"
+ },
+ "q41": {
+  "sort": [
+   2
+  ],
+  "reason": "ORDER BY PageViews DESC LIMIT 10 OFFSET 10000: ties on PageViews at the offset and the limit"
+ }
+}

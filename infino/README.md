@@ -44,6 +44,17 @@ load sees every ingested row.
 ./benchmark.sh   # download -> load -> start server -> per-query 3-try sweep
 ```
 
+## Run on a fresh EC2 VM, results to your own S3
+
+```sh
+RESULTS_S3=s3://<bucket>/clickbench INSTANCE_PROFILE=<profile> ./run-on-ec2.sh
+```
+
+Same machine setup as the repository's `run-benchmark.sh` (default
+c6a.4xlarge, 500 GB gp2), but the log and `result.csv` go to your S3 prefix
+instead of the public results sink. See the header of `run-on-ec2.sh` for the
+options.
+
 ## Run manually (e.g. a 10M subset)
 
 ```sh

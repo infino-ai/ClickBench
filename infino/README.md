@@ -45,6 +45,25 @@ load sees every ingested row.
 ./benchmark.sh   # download -> load -> start server -> per-query 3-try sweep
 ```
 
+## Compare a branch in CI
+
+The `infino ClickBench` workflow (`.github/workflows/infino-clickbench.yml`) runs
+`run-on-ec2.sh` for any fork and branch of the engine, then compares the timings
+with the newest ClickHouse and DuckDB results upstream publishes for the same
+machine, and with the published infino release:
+
+```sh
+gh workflow run infino-clickbench.yml --repo infino-ai/ClickBench \
+    -f infino_repo=<owner>/infino -f infino_branch=<branch> -f machine=c6a.4xlarge
+```
+
+The run's summary page carries the report: a headline, a summary per system,
+the queries with the most seconds to win back, results per query category
+(`ci/query-categories.json`) and every query. The `report` artifact holds
+`report.md` and `report.json` (per-query tries, SQL, categories and ratios, for
+tools and agents); the `results` artifact holds the raw `log` and `result.csv`.
+`ci/report.py` renders the same report from any run directory locally.
+
 ## Run on a fresh EC2 VM, results to your own S3
 
 ```sh

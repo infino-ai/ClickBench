@@ -17,6 +17,12 @@
 #   machine           EC2 instance type (default c6a.4xlarge)
 #   repo, branch      ClickBench repository and branch to run
 #                     (default infino-ai/ClickBench, infino-dev)
+#   RUN_ID            name of the run's S3 folder (default: time, machine, engine branch)
+#   DONE_PARAM        SSM parameter the VM sets to "ok" or "error" when it is done,
+#                     for a caller that waits on it (the instance profile needs
+#                     ssm:PutParameter on it)
+#
+# Prints instance_id=<id> and results=<s3 folder>, one per line.
 #
 # Uses the AWS CLI's usual profile and region settings. The VM terminates
 # itself after a successful run. A failed run stays up for inspection over SSM
@@ -31,11 +37,12 @@ branch=${branch:-infino-dev}
 infino_repo=${INFINO_REPO:-infino-ai/infino}
 infino_branch=${INFINO_BRANCH:-main}
 
-run_id="$(date -u +%Y%m%dT%H%M%SZ)-${machine}-$(printf '%s' "${infino_repo%%/*}-${infino_branch}" | tr -c 'A-Za-z0-9._-' '-')"
+run_id=${RUN_ID:-"$(date -u +%Y%m%dT%H%M%SZ)-${machine}-$(printf '%s' "${infino_repo%%/*}-${infino_branch}" | tr -c 'A-Za-z0-9._-' '-')"}
 dest="${RESULTS_S3%/}/${run_id}"
 
-arch=$(aws ec2 describe-instance-types --instance-types "$machine" \
-    --query 'InstanceTypes[0].ProcessorInfo.SupportedArchitectures[0]' --output text)
+# Graviton families carry a "g" after the generation digit (c8g, m8gd, c7gn); read the
+# architecture from the name so the caller needs no ec2:DescribeInstanceTypes.
+if [[ "${machine%%.*}" =~ [0-9][a-z]*g ]]; then arch=arm64; else arch=x86_64; fi
 ami=$(aws ec2 describe-images --owners amazon \
     --filters "Name=name,Values=ubuntu/images/hvm-ssd-gp3/ubuntu-noble-24.04*" \
               "Name=architecture,Values=${arch}" "Name=state,Values=available" \
@@ -45,11 +52,16 @@ case "$arch" in
     *)     awscli_arch=x86_64 ;;
 esac
 
+# The VM's AWS CLI calls (S3 upload, done signal) go to the region it is launched in.
+region=${AWS_REGION:-${AWS_DEFAULT_REGION:-$(aws configure get region 2>/dev/null || true)}}
+: "${region:?set AWS_REGION}"
+
 user_data=$(mktemp)
 trap 'rm -f "$user_data"' EXIT
 cat > "$user_data" <<EOF
 #!/bin/bash -x
 DEST=${dest}
+export AWS_DEFAULT_REGION=${region}
 shutdown -P "+720"
 upload() {
     aws s3 cp /ClickBench/infino/log \$DEST/log
@@ -57,7 +69,8 @@ upload() {
     aws s3 cp /var/log/cloud-init-output.log \$DEST/cloud-init-output.log
 }
 # Stay up on failure for inspection; the +720 deadline still ends the VM.
-trap 'upload; [ -f /ClickBench/infino/.done ] && shutdown now' EXIT
+signal() { [ -n "${DONE_PARAM:-}" ] && aws ssm put-parameter --overwrite --type String --name '${DONE_PARAM:-}' --value "\$1"; true; }
+trap 'upload; if [ -f /ClickBench/infino/.done ]; then signal ok; shutdown now; else signal error; fi' EXIT
 export HOME=/root
 fallocate -l 16G /swapfile && chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile
 # Skip the background inode-table zeroing that eats the gp2 burst budget.
@@ -77,7 +90,8 @@ timeout 36000 ./benchmark.sh 2>&1 | tee -a log
 echo "Disk usage after: \$(df -B1 / | tail -n1 | awk '{print \$3}')" | tee -a log
 echo "Machine: ${machine}" | tee -a log
 echo "Total time: \$SECONDS" | tee -a log
-touch .done
+# A run counts as done when it produced timings; a failed build or load leaves none.
+[ -s result.csv ] && touch .done
 EOF
 
 instance=$(aws ec2 run-instances --image-id "$ami" --instance-type "$machine" \
@@ -85,8 +99,8 @@ instance=$(aws ec2 run-instances --image-id "$ami" --instance-type "$machine" \
     --block-device-mappings 'DeviceName=/dev/sda1,Ebs={DeleteOnTermination=true,VolumeSize=500,VolumeType=gp2}' \
     --instance-initiated-shutdown-behavior terminate \
     --user-data "file://${user_data}" \
-    --tag-specifications "ResourceType=instance,Tags=[{Key=Name,Value=clickbench-infino},{Key=infino-branch,Value=${infino_repo}:${infino_branch}}]" \
+    --tag-specifications "ResourceType=instance,Tags=[{Key=Name,Value=clickbench-infino},{Key=run-id,Value=${run_id}},{Key=infino-branch,Value=${infino_repo}:${infino_branch}}]" \
     --query 'Instances[0].InstanceId' --output text)
 
-echo "instance: ${instance}"
-echo "results:  ${dest}/"
+echo "instance_id=${instance}"
+echo "results=${dest}/"

@@ -16,7 +16,7 @@
 #   INFINO_BRANCH     branch of it to build; its latest commit is used (default main)
 #   machine           EC2 instance type (default c6a.4xlarge)
 #   repo, branch      ClickBench repository and branch to run
-#                     (default infino-ai/ClickBench, infino-main)
+#                     (default infino-ai/ClickBench, infino-dev)
 #
 # Uses the AWS CLI's usual profile and region settings. The VM terminates
 # itself after a successful run. A failed run stays up for inspection over SSM
@@ -27,7 +27,7 @@ set -euo pipefail
 : "${INSTANCE_PROFILE:?set INSTANCE_PROFILE to an instance profile name}"
 machine=${machine:-c6a.4xlarge}
 repo=${repo:-infino-ai/ClickBench}
-branch=${branch:-infino-main}
+branch=${branch:-infino-dev}
 infino_repo=${INFINO_REPO:-infino-ai/infino}
 infino_branch=${INFINO_BRANCH:-main}
 

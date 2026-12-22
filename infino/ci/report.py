@@ -2,7 +2,7 @@
 """Compare one infino ClickBench run with published results on the same machine.
 
     report.py --run <dir with log and result.csv> \
-              --baseline clickhouse=<results json> --baseline duckdb=<results json> \
+              --baseline ClickHouse=<results json> [--baseline <label>=<results json> ...] \
               [--previous <published infino results json>] \
               --md report.md --json report.json
 
@@ -13,8 +13,8 @@ Times: cold = try 1 (fresh server, page cache dropped), hot = the faster of
 tries 2 and 3. Every ratio is infino / other with ClickBench's 10 ms smoothing,
 (0.01 + infino) / (0.01 + other): below x1 infino is faster, above x1 slower.
 An aggregate ratio is the geometric mean over the queries both sides answered.
-"Behind" is infino's hot time minus the best hot time of the baselines, the
-seconds a fix to that query could win back.
+"Behind" is infino's hot time minus the best hot time of the baselines (with one
+baseline, the target), the seconds a fix to that query could win back.
 
 Optional context from the environment: RUN_URL, INFINO_REPO, INFINO_BRANCH,
 MACHINE, ARTIFACT_HINT.
@@ -313,6 +313,7 @@ def render(m):
     inf = sysm[0]
     bl = [b["label"] for b in run["baselines"]]
     rows = {r["id"]: r for r in m["queries"]}
+    target = bl[0] if len(bl) == 1 else "the fastest baseline"
     L = []
     head = " · ".join(f"{fx(inf['hot_vs_' + b])} {b} hot, {fx(inf['cold_vs_' + b])} cold" for b in bl)
     L.append(f"## ClickBench: infino {head}")
@@ -366,9 +367,10 @@ def render(m):
     # Where to improve.
     L.append("### Where to improve")
     L.append("")
-    L.append("Hot seconds behind the fastest baseline, largest first: what a fix could win back.")
+    L.append(f"Hot seconds behind {target}, largest first: what a fix could win back.")
     L.append("")
-    L.append("| Query | Category | infino hot | best hot | Behind | vs best | SQL |")
+    best = bl[0] if len(bl) == 1 else "best"
+    L.append(f"| Query | Category | infino hot | {best} hot | Behind | Hot ratio | SQL |")
     L.append("|---|---|---|---|---|---|---|")
     for q in m["where_to_improve"]["by_hot_seconds_behind"]:
         r = rows[q]
@@ -376,7 +378,7 @@ def render(m):
                  f"{fs(r['hot_behind_s'])} s | {mark(r['hot_ratio_vs_best'])} | "
                  f"`{md_escape(short_sql(r['sql']))}` |")
     L.append("")
-    L.append("Largest hot ratios against the fastest baseline (small queries with a big multiple "
+    L.append(f"Largest hot ratios against {target} (small queries with a big multiple "
              "often point at a missing shortcut, such as stopping early or skipping a scan): "
              + ", ".join(f"Q{q} {fx(rows[q]['hot_ratio_vs_best'])}"
                          for q in m["where_to_improve"]["by_hot_ratio_vs_best"]) + ".")
@@ -410,7 +412,7 @@ def render(m):
     L.append("Category meanings: " + "; ".join(f"**{c['category']}**: {c['description']}"
                                               for c in m["categories"]) + ".")
     L.append("")
-    L.append("Cross-cutting traits (hot vs fastest baseline): "
+    L.append(f"Cross-cutting traits (hot vs {target}): "
              + "; ".join(f"**{t['tag']}** ({' '.join('Q' + str(q) for q in t['queries'])}) "
                          f"{fx(t['hot_vs_best'])}, {fs(t['hot_behind_s'], 2)} s behind"
                          for t in m["tags"]) + ".")

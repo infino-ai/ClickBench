@@ -49,7 +49,7 @@ load sees every ingested row.
 
 The `infino ClickBench` workflow (`.github/workflows/infino-clickbench.yml`) runs
 `run-on-ec2.sh` for any fork and branch of the engine, then compares the timings
-with the newest ClickHouse and DuckDB results upstream publishes for the same
+with the newest ClickHouse results upstream publishes for the same
 machine, and with the published infino release:
 
 ```sh

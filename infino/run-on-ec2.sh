@@ -22,7 +22,7 @@
 #   INFINO_BRANCH     branch of it to build; its latest commit is used (default main)
 #   machine           EC2 instance type (default c6a.4xlarge)
 #   repo, branch      ClickBench repository and branch to run
-#                     (default infino-ai/ClickBench, infino-dev)
+#                     (default infino-ai/ClickBench, main)
 #   RUN_ID            name of the run's S3 folder (default: time, machine, engine branch)
 #   DONE_PARAM        SSM parameter the VM sets to "ok" or "error" when it is done,
 #                     for a caller that waits on it (the instance profile needs
@@ -41,7 +41,7 @@ machine=${machine:-c6a.4xlarge}
 system=${SYSTEM:-infino}
 case "$system" in infino|clickhouse) ;; *) echo "SYSTEM must be infino or clickhouse" >&2; exit 2 ;; esac
 repo=${repo:-infino-ai/ClickBench}
-branch=${branch:-infino-dev}
+branch=${branch:-main}
 infino_repo=${INFINO_REPO:-infino-ai/infino}
 infino_branch=${INFINO_BRANCH:-main}
 

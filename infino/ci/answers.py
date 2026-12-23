@@ -13,11 +13,18 @@ them (N is 0-based). A query matches when its rows match:
   number of seconds since the epoch it names (UTC), since one engine may keep
   a timestamp column as integer seconds;
 - if known.json gives the query a "sort" list (0-based column indexes of the
-  ORDER BY keys): rows tied with the last row on those columns may differ
-  between the two systems, as long as both have the same number of them.
+  ORDER BY keys): rows tied on those columns may come in any order, and the
+  first and last runs of ties (cut by an OFFSET or a LIMIT) may hold different
+  rows, as long as both systems have as many;
+- if known.json gives the query a "drop_got" list, those columns of the
+  checked system's rows are dropped first (a column the reference lacks).
 
 known.json can also mark a query "accept" with a "reason": its difference is
-reviewed and expected, and it counts as matching. Prints one line per query
+reviewed and expected, and it counts as matching (use it only where any answer
+is valid). Where the reference system is wrong or uses other semantics, mark the
+query "self" instead: it is compared with --self (infino main's own reviewed
+answers) rather than with the reference, so a regression still shows. An entry
+may set its own "rel". Every entry carries a "reason". Prints one line per query
 and a summary; exits 1 if any query does not match.
 """
 
@@ -79,20 +86,41 @@ def multiset_eq(got, want, rel):
     return True
 
 
-def compare(got, want, ordered, sort_cols, rel):
+def runs(rows, sort_cols, rel):
+    """Consecutive rows with equal sort keys, as (key, rows) pairs."""
+    out = []
+    for r in rows:
+        k = [r[i] for i in sort_cols]
+        if out and all(cell_eq(a, b, rel) for a, b in zip(k, out[-1][0])):
+            out[-1][1].append(r)
+        else:
+            out.append((k, [r]))
+    return out
+
+
+def compare_runs(got, want, sort_cols, rel):
+    """Rows tied on the sort key may come in any order; the first and last run of
+    ties may hold different rows (the window cut them), as long as they hold as many."""
+    g, w = runs(got, sort_cols, rel), runs(want, sort_cols, rel)
+    if len(g) != len(w):
+        return f"{len(g)} runs of equal sort keys, want {len(w)}"
+    for i, ((gk, gr), (wk, wr)) in enumerate(zip(g, w)):
+        if not row_eq(gk, wk, rel) or len(gr) != len(wr):
+            return f"run {i}: key {gk} x{len(gr)}, want {wk} x{len(wr)}"
+        if 0 < i < len(w) - 1 and not multiset_eq(gr, wr, rel):
+            return f"run {i} (key {wk}): rows differ"
+    return None
+
+
+def compare(got, want, ordered, sort_cols, rel, drop=()):
+    if drop:
+        got = [[c for i, c in enumerate(r) if i not in drop] for r in got]
     if len(got) != len(want):
         return f"{len(got)} rows, want {len(want)}"
     if not ordered:
         return None if multiset_eq(got, want, rel) else "rows differ (unordered)"
     if sort_cols and want:
-        key = lambda r: [r[i] for i in sort_cols]
-        last = key(want[-1])
-        tie = lambda r: all(cell_eq(a, b, rel) for a, b in zip(key(r), last))
-        got_head = [r for r in got if not tie(r)]
-        want_head = [r for r in want if not tie(r)]
-        if len(got_head) != len(want_head):
-            return "rows tied with the last row differ in number"
-        got, want = got_head, want_head
+        return compare_runs(got, want, sort_cols, rel)
     for i, (r, s) in enumerate(zip(got, want)):
         if not row_eq(r, s, rel):
             return f"row {i}: {r[:6]} want {s[:6]}"
@@ -106,6 +134,7 @@ def main():
     ap.add_argument("--want", required=True)
     ap.add_argument("--queries", default=os.path.join(here, "..", "queries.sql"))
     ap.add_argument("--known", default=os.path.join(here, "answers", "known.json"))
+    ap.add_argument("--self", default=os.path.join(here, "answers", "infino"))
     ap.add_argument("--rel", type=float, default=1e-9)
     ap.add_argument("--json")
     a = ap.parse_args()
@@ -115,7 +144,8 @@ def main():
     out = []
     for n, sql in enumerate(queries):
         k = known.get(f"q{n}", {})
-        g, w = os.path.join(a.got, f"q{n}.csv"), os.path.join(a.want, f"q{n}.csv")
+        ref = a.self if k.get("self") else a.want
+        g, w = os.path.join(a.got, f"q{n}.csv"), os.path.join(ref, f"q{n}.csv")
         if not os.path.exists(w):
             status, detail = "no-reference", ""
         elif not os.path.exists(g):
@@ -124,14 +154,16 @@ def main():
             detail = open(err).read().strip().splitlines()[0][:200] if os.path.exists(err) else "no answer"
         else:
             ordered = re.search(r"\border\s+by\b", sql, re.I) is not None
-            diff = compare(read(g), read(w), ordered, k.get("sort"), a.rel)
+            diff = compare(read(g), read(w), ordered, k.get("sort"), k.get("rel", a.rel), set(k.get("drop_got", [])))
             status, detail = ("match", "") if diff is None else ("differs", diff)
-        if status in ("differs", "failed") and k.get("accept"):
+            if status == "match" and k.get("self"):
+                status = "match-self"
+        if status == "differs" and k.get("accept"):
             status, detail = "accepted", k.get("reason", "")
         out.append({"query": n, "status": status, "detail": detail})
         print(f"Q{n:<2} {status:12} {detail}")
 
-    ok = sum(1 for r in out if r["status"] in ("match", "accepted"))
+    ok = sum(1 for r in out if r["status"] in ("match", "match-self", "accepted"))
     checked = sum(1 for r in out if r["status"] != "no-reference")
     summary = {"matching": ok, "checked": checked, "total": len(out), "queries": out}
     print(f"answers: {ok}/{checked} match" + (f" ({len(out) - checked} without a reference)" if checked < len(out) else ""))

@@ -45,7 +45,7 @@ on:
       harness_branch:
         description: Branch of this repository whose infino/ harness runs
         type: string
-        default: infino-dev
+        default: main
 
 permissions:
   contents: read
